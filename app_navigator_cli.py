@@ -110,11 +110,16 @@ def main():
             navigator.session_manager.set_driver(fetcher.driver)
             from src.elements.element_finder import ElementFinder
             from src.pickers.picker_handler import PickerHandler
+            from src.utils.input_handler import InputHandler
             navigator.element_finder = ElementFinder(fetcher.driver)
             navigator.picker_handler = PickerHandler(
                 fetcher.driver, 
                 element_finder=navigator.element_finder,
                 session_manager=navigator.session_manager
+            )
+            navigator.input_handler = InputHandler(
+                fetcher.driver,
+                element_finder=navigator.element_finder
             )
     else:
         # Android connect
@@ -140,6 +145,14 @@ def main():
             # Interactive mode
             print("\nInteractive navigation mode. Type 'exit' to quit.")
             print("Type 'screenshot' to take a screenshot.")
+            print("\nAvailable commands:")
+            print("- 'click [element]' - Click on an element")
+            print("- 'swipe [direction]' - Swipe in a direction (up, down, left, right)")
+            print("- 'type [text]' - Type text into currently focused element")
+            print("- 'enter [text] in [field]' - Type text into a specific field")
+            print("- 'input [text] in [field]' - Alternative way to type text")
+            print("- 'screenshot' - Take a screenshot")
+            print("- 'exit' or 'quit' - Exit the program")
             
             command_count = 0
             

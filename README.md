@@ -175,11 +175,16 @@ picker.confirm_picker()
 - **Platform Agnostic**: Works with both Android and iOS
 - **Interactive Mode**: Interactive CLI for navigation experiments
 
-
 ## How to Use
+
 for multiple actions add then, and keywords between actions
 for picking something in scrollview say pick ...
-for clicking say click 
+for clicking say click
+for typing text you can use:
+
+- type "your text here" - Types into the currently focused field
+- enter "your text" in "field name" - Types text into a specific field
+- input "your text" into "field name" - Alternative syntax for typing text
 
 ## License
 

@@ -11,6 +11,7 @@ from src.elements.element_parser import extract_available_elements, detect_popup
 from src.elements.element_finder import ElementFinder
 from src.utils.formatting import format_page_source, split_navigation_steps
 from src.pickers.picker_handler import PickerHandler
+from src.utils.input_handler import InputHandler
 
 class AppNavigator:
     def __init__(self, api_key=None, model_name="gpt-4.1-mini"):
@@ -45,7 +46,7 @@ class AppNavigator:
             
             DO NOT suggest clicking elements that don't match the user's request. Choose the element that directly relates to the request.
             
-            IMPORTANT: If the user is asking to select a specific TIME or DATE value:
+            IMPORTANT ACTION MAPPING RULES:
             
             1. For DATE pickers (like "select April 12, 2024" or "pick May 14, 2025"):
                - Use action "scroll_picker"
@@ -60,6 +61,15 @@ class AppNavigator:
             3. For confirming any picker selection (date or time):
                - Use action "click" with the "Confirm" or "Done" button as the identifier
             
+            4. TYPING TEXT - When the user instruction contains words like "type", "enter", "input", or "write" followed by text:
+               - ALWAYS use action "type" (not "click" or "input")
+               - Include the text to type in input_value
+               - Set identifier to the text field if it's specified, or set to null if typing into currently focused element
+               - EXAMPLES:
+                 - "type hello" → action: "type", input_value: "hello", identifier: null
+                 - "enter john@example.com in email field" → action: "type", input_value: "john@example.com", identifier: "email field"
+                 - "input password 12345" → action: "type", input_value: "12345", identifier: "password"
+            
             Return a JSON response with the following format:
             {{
                 "element_type": "The element type (e.g., XCUIElementTypeButton, android.widget.Button, etc.)",
@@ -69,7 +79,7 @@ class AppNavigator:
                 "input_value": null
             }}
             
-            Only include input_value if the action is "input" or "scroll_picker".
+            Only include input_value if the action is "input", "type" or "scroll_picker".
             """
         )
         
@@ -80,6 +90,7 @@ class AppNavigator:
         self.session_manager = SessionManager()
         self.element_finder = None
         self.picker_handler = None
+        self.input_handler = None
         
         # Debug flag
         self.debug_mode = False
@@ -108,6 +119,10 @@ class AppNavigator:
                 self.fetcher.driver, 
                 element_finder=self.element_finder,
                 session_manager=self.session_manager
+            )
+            self.input_handler = InputHandler(
+                self.fetcher.driver,
+                element_finder=self.element_finder
             )
             return True
         
@@ -151,18 +166,12 @@ class AppNavigator:
                 print(f"Stopping multi-step navigation due to error.")
                 break
             
-            # Wait between steps - use longer wait for transitions that might involve popups
-            # or UI that needs time to update/stabilize
-            popup_keywords = ["popup", "modal", "overlay", "kaka gir", "ilac gir", "ilaç gir"]
-            needs_longer_wait = any(keyword in step.lower() for keyword in popup_keywords)
+            # Wait between steps 
+            
             
             if i < len(steps) - 1:
-                if needs_longer_wait:
-                    print(f"Giving extra time for UI to stabilize after popup/overlay interaction...")
-                    time.sleep(4)  # Give more time for popup/overlay interactions
-                else:
-                    time.sleep(2)  # Standard wait between steps
-        
+                time.sleep(2)
+                
         return results
     
     def navigate(self, instruction):
@@ -172,6 +181,9 @@ class AppNavigator:
         Args:
             instruction: User instruction (e.g., "Click on the login button")
         """
+        # Parse instruction to check if it's a typing command
+        is_typing_command = self._check_if_typing_command(instruction)
+        
         # Get the current page source with simplified approach
         try:
             # First check if we have a valid session
@@ -212,6 +224,16 @@ class AppNavigator:
             # Parse the JSON response
             action_data = json.loads(response)
             
+            # Override action if we detected a typing command but LLM didn't
+            if is_typing_command and action_data.get("action") != "type":
+                print(f"Detected typing command but LLM suggested {action_data.get('action')}. Overriding to 'type'.")
+                typing_data = self._extract_typing_data(instruction, action_data.get("identifier"))
+                action_data["action"] = "type"
+                action_data["input_value"] = typing_data["text"]
+                if typing_data["target"] and not action_data.get("identifier"):
+                    action_data["identifier"] = typing_data["target"]
+                action_data["explanation"] = f"Overrode action to type '{typing_data['text']}'"
+            
             # Log what we're going to do
             print(f"Selected element: {action_data.get('identifier', 'Unknown')} ({action_data.get('element_type', 'Unknown')})")
             print(f"Action: {action_data.get('action', 'Unknown')}")
@@ -237,6 +259,44 @@ class AppNavigator:
             error_msg = f"Failed to execute action: {str(e)}"
             print(error_msg)
             return {"error": error_msg}
+    
+    def _check_if_typing_command(self, instruction):
+        """Check if the instruction is a typing command"""
+        # Lower case for easier comparison
+        instruction = instruction.lower()
+        
+        # Common typing command patterns
+        typing_keywords = ['type ', 'enter ', 'input ', 'write ', 'fill ']
+        
+        # Check if instruction starts with typing keywords
+        for keyword in typing_keywords:
+            if instruction.startswith(keyword) or f" {keyword}" in instruction:
+                return True
+                
+        return False
+    
+    def _extract_typing_data(self, instruction, default_target=None):
+        """Extract text to type and target field from instruction"""
+        instruction = instruction.lower()
+        result = {"text": "", "target": default_target}
+        
+        # Common patterns: "type X", "enter X in Y", "input X into Y"
+        for prefix in ['type ', 'enter ', 'input ', 'write ']:
+            if instruction.startswith(prefix):
+                parts = re.split(r' in | into | to ', instruction[len(prefix):])
+                if len(parts) > 1:
+                    result["text"] = parts[0].strip()
+                    result["target"] = parts[1].strip()
+                else:
+                    result["text"] = parts[0].strip()
+                return result
+        
+        # Handle "type X" pattern in the middle of the instruction
+        if " type " in instruction:
+            after_type = instruction.split(" type ")[1]
+            result["text"] = after_type.strip()
+        
+        return result
     
     def _execute_action(self, element_type, action, identifier, input_value=None):
         """Execute the action recommended by the LLM"""
@@ -312,7 +372,34 @@ class AppNavigator:
                     print(f"Error canceling picker: {str(e)}")
                     return {"error": f"Error canceling picker: {str(e)}"}
             
-            # Handle regular click action
+            # Handle text input actions (input, type, enter)
+            if action in ["input", "type", "enter"] and input_value is not None:
+                try:
+                    if self.input_handler:
+                        # If identifier is provided, use it to find the target element
+                        target = None
+                        if identifier:
+                            target = self.element_finder.find_element(identifier)
+                            if not target:
+                                print(f"Warning: Could not find element {identifier} to type into")
+                        
+                        # Use the input handler to type text
+                        result = self.input_handler.type_text(input_value, target)
+                        
+                        if result.get("success", False):
+                            print(f"Successfully typed text using {result.get('method', 'unknown')} method")
+                            return {"success": True}
+                        else:
+                            error = result.get("error", "Unknown error")
+                            print(f"Error typing text: {error}")
+                            return {"error": error}
+                    else:
+                        return {"error": "Input handler not initialized"}
+                except Exception as e:
+                    print(f"Error executing {action} action: {str(e)}")
+                    return {"error": f"Error typing text: {str(e)}"}
+            
+            # Handle click action
             if action == "click":
                 try:
                     element = self.element_finder.find_element(identifier)
@@ -326,29 +413,6 @@ class AppNavigator:
                 except Exception as e:
                     print(f"Error clicking element: {str(e)}")
                     return {"error": f"Error clicking element: {str(e)}"}
-            
-            # Handle input action (typing text)
-            if action == "input" and input_value is not None:
-                try:
-                    element = self.element_finder.find_element(identifier)
-                    if element:
-                        # Clear existing text (if any) and send new value
-                        element.click()  # Focus the element
-                        try:
-                            element.clear()  # Try to clear existing text
-                        except Exception:
-                            # Some elements don't support clear
-                            pass
-                            
-                        element.send_keys(input_value)
-                        time.sleep(0.5)  # Short wait for UI to update
-                        return {"success": True}
-                    else:
-                        print(f"Input element not found: {identifier}")
-                        return {"error": f"Input element not found: {identifier}"}
-                except Exception as e:
-                    print(f"Error inputting text: {str(e)}")
-                    return {"error": f"Error inputting text: {str(e)}"}
             
             # Handle swipe action
             if action == "swipe" and self.fetcher and self.fetcher.driver:
