@@ -48,10 +48,14 @@ class InputHandler:
             if target_element:
                 result = self._attempt_set_value(target_element, text)
                 if result.get("success"):
+                    # After successful text input, dismiss keyboard and unfocus
+                    self._cleanup_after_input()
                     return result
             
             # If setValue failed or no target element, try keyboard input
             if self._type_with_keyboard(text):
+                # After successful text input, dismiss keyboard and unfocus
+                self._cleanup_after_input()
                 return {"success": True, "method": "keyboard_direct"}
             
             return {"error": "Failed to input text: all methods failed"}
@@ -59,6 +63,115 @@ class InputHandler:
         except Exception as e:
             return {"error": f"Error typing text: {str(e)}"}
     
+    def _cleanup_after_input(self):
+        """
+        Clean up after text input by dismissing keyboard and unfocusing elements
+        """
+        try:
+            # Try to dismiss keyboard using platform-specific methods
+            self._dismiss_keyboard()
+            
+            # Try to unfocus the current element by tapping outside
+            self._unfocus_element()
+            
+        except Exception as e:
+            print(f"Warning: Error during cleanup after input: {str(e)}")
+    
+    def _dismiss_keyboard(self):
+        """
+        Dismiss the keyboard using platform-specific methods
+        """
+        try:
+            if 'platformName' in self.driver.capabilities:
+                platform = self.driver.capabilities['platformName'].lower()
+                
+                if platform == 'ios':
+                    # For iOS, try multiple approaches to hide keyboard
+                    try:
+                        # Method 1: Use Appium's hide_keyboard method
+                        self.driver.hide_keyboard()
+                        print("Keyboard dismissed using hide_keyboard()")
+                        return
+                    except Exception as e1:
+                        print(f"hide_keyboard() failed: {e1}")
+                    
+                    try:
+                        # Method 2: Tap the "Done" button if visible
+                        done_button = self.driver.find_element(MobileBy.ACCESSIBILITY_ID, "Done")
+                        if done_button.is_displayed():
+                            done_button.click()
+                            print("Keyboard dismissed by tapping Done button")
+                            return
+                    except Exception as e2:
+                        print(f"Done button tap failed: {e2}")
+                    
+                    try:
+                        # Method 3: Tap the "Return" key if visible
+                        return_key = self.driver.find_element(MobileBy.XPATH, "//XCUIElementTypeKey[@name='Return']")
+                        if return_key.is_displayed():
+                            return_key.click()
+                            print("Keyboard dismissed by tapping Return key")
+                            return
+                    except Exception as e3:
+                        print(f"Return key tap failed: {e3}")
+                
+                elif platform == 'android':
+                    # For Android, try multiple approaches
+                    try:
+                        # Method 1: Use Appium's hide_keyboard method
+                        self.driver.hide_keyboard()
+                        print("Keyboard dismissed using hide_keyboard()")
+                        return
+                    except Exception as e1:
+                        print(f"hide_keyboard() failed: {e1}")
+                    
+                    try:
+                        # Method 2: Use back button to dismiss keyboard
+                        self.driver.press_keycode(4)  # KEYCODE_BACK
+                        print("Keyboard dismissed using back button")
+                        return
+                    except Exception as e2:
+                        print(f"Back button dismissal failed: {e2}")
+                    
+                    try:
+                        # Method 3: Use execute_script with shell command
+                        self.driver.execute_script('mobile: shell', {
+                            'command': 'input',
+                            'args': ['keyevent', 'KEYCODE_BACK']
+                        })
+                        print("Keyboard dismissed using shell keyevent")
+                        return
+                    except Exception as e3:
+                        print(f"Shell keyevent dismissal failed: {e3}")
+        
+        except Exception as e:
+            print(f"Error dismissing keyboard: {str(e)}")
+    
+    def _unfocus_element(self):
+        """
+        Unfocus the currently focused element by tapping outside the keyboard area
+        """
+        try:
+            # Get screen dimensions
+            screen_size = self.driver.get_window_size()
+            screen_width = screen_size['width']
+            screen_height = screen_size['height']
+            
+            # Calculate a safe area to tap (upper part of screen, away from keyboard)
+            # Typically keyboards occupy bottom 1/3 to 1/2 of screen
+            safe_tap_x = screen_width // 2
+            safe_tap_y = screen_height // 4  # Top quarter of screen
+            
+            # Perform tap to unfocus
+            self.driver.tap([(safe_tap_x, safe_tap_y)], 100)
+            print(f"Tapped at ({safe_tap_x}, {safe_tap_y}) to unfocus element")
+            
+            # Small delay to let the UI settle
+            time.sleep(0.3)
+            
+        except Exception as e:
+            print(f"Error unfocusing element: {str(e)}")
+
     def _attempt_set_value(self, element, text):
         """Try multiple approaches to set text value in element"""
         try:
