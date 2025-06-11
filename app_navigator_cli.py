@@ -175,7 +175,7 @@ def main():
                 # Check if instruction contains multiple steps
                 steps = split_navigation_steps(instruction)
                 if len(steps) > 1:
-                    result = navigator.navigate_multi_step(instruction)
+                    result = navigator.navigate_multi_step(instruction, take_screenshots=args.screenshots)
                 else:
                     result = navigator.navigate(instruction)
                 
@@ -198,7 +198,7 @@ def main():
             # Check if instruction contains multiple steps
             steps = split_navigation_steps(args.instruction)
             if len(steps) > 1:
-                result = navigator.navigate_multi_step(args.instruction)
+                result = navigator.navigate_multi_step(args.instruction, take_screenshots=args.screenshots)
             else:
                 result = navigator.navigate(args.instruction)
             

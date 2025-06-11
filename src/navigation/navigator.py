@@ -128,12 +128,13 @@ class AppNavigator:
         
         return False
     
-    def navigate_multi_step(self, instruction):
+    def navigate_multi_step(self, instruction, take_screenshots=False):
         """
         Navigate through multiple steps in a single instruction
         
         Args:
             instruction: User instruction that may contain multiple steps
+            take_screenshots: Whether to take screenshots before and after each step
         """
         steps = split_navigation_steps(instruction)
         
@@ -155,9 +156,21 @@ class AppNavigator:
                 results.append({"error": message})
                 break
             
+            # Take screenshot before step if requested
+            if take_screenshots:
+                screenshot_name = f"step_{i+1}_before.png"
+                self._take_screenshot(screenshot_name)
+                print(f"📸 Screenshot taken before step {i+1}: {screenshot_name}")
+            
             # Execute the current step
             result = self.navigate(step)
             results.append(result)
+            
+            # Take screenshot after step if requested
+            if take_screenshots:
+                screenshot_name = f"step_{i+1}_after.png"
+                self._take_screenshot(screenshot_name)
+                print(f"📸 Screenshot taken after step {i+1}: {screenshot_name}")
             
             # Check if the step encountered an error
             if isinstance(result, dict) and "error" in result:
@@ -167,8 +180,6 @@ class AppNavigator:
                 break
             
             # Wait between steps 
-            
-            
             if i < len(steps) - 1:
                 time.sleep(2)
                 
@@ -297,6 +308,31 @@ class AppNavigator:
             result["text"] = after_type.strip()
         
         return result
+    
+    def _take_screenshot(self, filename):
+        """
+        Take a screenshot and save it to the screenshots directory
+        
+        Args:
+            filename: Name of the screenshot file
+            
+        Returns:
+            bool: True if screenshot was taken successfully, False otherwise
+        """
+        try:
+            if self.fetcher and self.fetcher.driver:
+                import os
+                # Create screenshots directory if it doesn't exist
+                os.makedirs('screenshots', exist_ok=True)
+                filepath = os.path.join('screenshots', filename)
+                self.fetcher.driver.get_screenshot_as_file(filepath)
+                return True
+            else:
+                print(f"Warning: Cannot take screenshot - no active driver")
+                return False
+        except Exception as e:
+            print(f"Error taking screenshot {filename}: {str(e)}")
+            return False
     
     def _execute_action(self, element_type, action, identifier, input_value=None):
         """Execute the action recommended by the LLM"""
